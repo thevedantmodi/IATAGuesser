@@ -210,8 +210,7 @@ let score, strikes, round, chosen, locked, results, bags, hinted;
 function newGame() {
   score = 0; strikes = 0; round = 0; locked = false; results = [];
   bags = { 1: shuffle(ENTRIES.filter(e => e.tier === 1)), 2: shuffle(ENTRIES.filter(e => e.tier === 2)), 3: shuffle(ENTRIES.filter(e => e.tier === 3)) };
-  input.hidden = false; btnRow.hidden = false; note.hidden = false; plate.hidden = false; hintLine.hidden = false;
-  shareMsg.hidden = true; shareEmoji.hidden = true; copyBtn.hidden = true; againBtn.hidden = true;
+  showBoard();
   feedback.textContent = ""; feedback.className = "";
   turn();
 }
@@ -223,13 +222,56 @@ function pickTier() {
   return r < 0.65 ? 3 : 2;
 }
 
-function turn() {
+// Save the game in progress so it survives iOS closing the app in the background.
+const SAVE_KEY = "iata-game";
+const BY_CODE = new Map(ENTRIES.map(e => [e.code, e]));
+function save() {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      v: 1, score, strikes, round, results, hinted, chosen: chosen ? chosen.code : null,
+      bags: { 1: bags[1].map(e => e.code), 2: bags[2].map(e => e.code), 3: bags[3].map(e => e.code) },
+      fb: [feedback.className, feedback.textContent], input: input.value
+    }));
+  } catch (e) {}
+}
+function showBoard() {
+  input.hidden = false; btnRow.hidden = false; note.hidden = false; plate.hidden = false; hintLine.hidden = false;
+  shareMsg.hidden = true; shareEmoji.hidden = true; copyBtn.hidden = true; againBtn.hidden = true;
+}
+function restore() {
+  let d;
+  try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { return false; }
+  if (!d || d.v !== 1 || !d.bags) return false;
+  const over = d.strikes >= MAX_STRIKES;
+  const c = BY_CODE.get(d.chosen);
+  if (!over && !c) return false;
+  score = +d.score || 0; strikes = +d.strikes || 0; round = +d.round || 0; locked = false;
+  results = Array.isArray(d.results) ? d.results : []; hinted = !!d.hinted; chosen = c;
+  bags = {};
+  for (const t of [1, 2, 3]) bags[t] = (d.bags[t] || []).map(k => BY_CODE.get(k)).filter(Boolean);
+  showBoard();
+  renderStats();
+  if (over) { gameOver(); return true; }
+  tierEl.textContent = TIER[chosen.tier];
+  codeEl.textContent = chosen.code;
+  hintLine.textContent = hinted ? "Hint: it's in " + chosen.country : ""; hintBtn.disabled = hinted;
+  if (Array.isArray(d.fb)) { feedback.className = d.fb[0] || ""; feedback.textContent = d.fb[1] || ""; }
+  input.value = d.input || ""; closeList();
+  if (!matchMedia("(pointer: coarse)").matches) input.focus({ preventScroll: true });
+  return true;
+}
+
+function renderStats() {
   scoreNum.textContent = fmt(score);
   bestNum.textContent = fmt(Math.max(best, score));
   pipsEl.innerHTML = "";
   for (let i = 0; i < MAX_STRIKES; i++) { const p = document.createElement("span"); p.className = "pip" + (i < strikes ? " on" : ""); pipsEl.appendChild(p); }
   pipsEl.setAttribute("aria-label", strikes + " of " + MAX_STRIKES + " strikes");
-  if (strikes >= MAX_STRIKES) return gameOver();
+}
+
+function turn() {
+  renderStats();
+  if (strikes >= MAX_STRIKES) { gameOver(); save(); return; }
   let tier = pickTier();
   if (!bags[tier].length) tier = [2, 3, 1].find(t => bags[t].length) || 1;
   chosen = bags[tier].pop();
@@ -238,7 +280,7 @@ function turn() {
   hinted = false; hintLine.textContent = ""; hintBtn.disabled = false;
   tierEl.textContent = TIER[chosen.tier];
   codeEl.textContent = chosen.code;
-  input.value = ""; closeList(); if (round > 1 || !matchMedia("(pointer: coarse)").matches) input.focus({ preventScroll: true });
+  input.value = ""; closeList(); save(); if (round > 1 || !matchMedia("(pointer: coarse)").matches) input.focus({ preventScroll: true });
 }
 
 function checkGuess() {
@@ -287,8 +329,8 @@ enter.addEventListener("click", checkGuess);
     input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) root.classList.remove("kb"); fit(); }, 50));
   }
 })();
-hintBtn.addEventListener("click", () => { hinted = true; hintLine.textContent = "Hint: it's in " + chosen.country; hintBtn.disabled = true; input.focus(); });
-input.addEventListener("input", () => { sugList = suggest(input.value); sugActive = -1; renderList(); });
+hintBtn.addEventListener("click", () => { hinted = true; hintLine.textContent = "Hint: it's in " + chosen.country; hintBtn.disabled = true; save(); input.focus(); });
+input.addEventListener("input", () => { sugList = suggest(input.value); sugActive = -1; renderList(); save(); });
 input.addEventListener("blur", closeList);
 input.addEventListener("keydown", e => {
   const open = sugList.length > 0;
@@ -306,7 +348,9 @@ copyBtn.addEventListener("click", () => {
 });
 againBtn.addEventListener("click", newGame);
 
-newGame();
+document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
+window.addEventListener("pagehide", save);
+if (!restore()) newGame();
 </script>
 <script>
 if ("serviceWorker" in navigator) {
