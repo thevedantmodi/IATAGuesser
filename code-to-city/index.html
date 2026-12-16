@@ -1,3 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffd21f">
+<meta name="description" content="See an airport code, name the city. Three strikes and you're out. Works offline.">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="IATA Guesser">
 <title>IATA Guesser</title>
 <meta name="claude:search" content="A browser game where you are shown a three-letter IATA airport code and type the city it serves. Three strikes ends the run, and the codes get more obscure as you go. Plain centered layout with a score, a strike counter and a copyable result. Also known as airport code quiz.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -23,7 +37,7 @@
 }
 :root[data-theme="dark"] { --panel: #1b232c; --bg: #12171d; --ink: #eef2f6; --muted: #98a4b0; --line: #34404d; --accent: #8ab4f8; --accent-ink: #0b1220; --good: #5fd18b; --bad: #ff8a80; color-scheme: dark; }
 * { box-sizing: border-box; }
-body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 16px; line-height: 1.4; padding-block: 32px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 16px; line-height: 1.4; padding-top: max(32px, calc(env(safe-area-inset-top, 0px) + 16px)); padding-bottom: max(48px, calc(env(safe-area-inset-bottom, 0px) + 24px)); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 h1 { text-align: center; margin: 0 0 24px; font-size: 2rem; }
 #game-board { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 420px; margin: 0 auto; }
 #plate { width: 100%; background: var(--sign); color: var(--sign-ink); border-radius: 14px; padding: 14px 16px 18px; display: grid; gap: 4px; text-align: center; }
@@ -58,6 +72,8 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
 #share-emoji { margin: 0; letter-spacing: .1em; text-align: center; overflow-wrap: anywhere; }
 .note { color: var(--muted); font-size: .85rem; text-align: center; margin: 0; }
 </style>
+</head>
+<body>
 
 <h1>IATA Guesser</h1>
 
@@ -246,3 +262,10 @@ againBtn.addEventListener("click", newGame);
 
 newGame();
 </script>
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {}));
+}
+</script>
+</body>
+</html>
