@@ -2,7 +2,7 @@
 ## Install on your phone (PWA)
 
 Deployed on Vercel as a static site (no build step: import the repo, framework preset "Other").
-Open `/code-to-city/` on your phone, then:
+Open the site on your phone, then:
 
 - **iPhone (Safari):** Share → Add to Home Screen
 - **Android (Chrome):** ⋮ menu → Install app

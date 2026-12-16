@@ -1,9 +1,9 @@
 // Service worker: precaches the game so it runs fully offline once installed.
 // Bump VERSION whenever a precached file changes so phones pick up the update.
-const VERSION = "v1";
+const VERSION = "v2";
 const CACHE = `iata-guesser-${VERSION}`;
 const PRECACHE = [
-  "/code-to-city/",
+  "/",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
@@ -35,8 +35,7 @@ self.addEventListener("fetch", event => {
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const cached = await cache.match(req, { ignoreSearch: true })
-      || (req.mode === "navigate" && url.pathname === "/code-to-city" ? await cache.match("/code-to-city/") : undefined);
+    const cached = await cache.match(req, { ignoreSearch: true });
     const network = fetch(req).then(res => {
       if (res && res.ok && res.type === "basic") cache.put(req, res.clone());
       return res;
@@ -44,7 +43,7 @@ self.addEventListener("fetch", event => {
     if (cached) { event.waitUntil(network); return cached; }
     const res = await network;
     if (res) return res;
-    if (req.mode === "navigate") return (await cache.match("/code-to-city/")) || Response.error();
+    if (req.mode === "navigate") return (await cache.match("/")) || Response.error();
     return Response.error();
   })());
 });

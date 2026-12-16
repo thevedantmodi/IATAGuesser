@@ -32,5 +32,17 @@
         }
       ]
     }
+  ],
+  "redirects": [
+    {
+      "source": "/code-to-city",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/code-to-city/",
+      "destination": "/",
+      "permanent": true
+    }
   ]
 }
