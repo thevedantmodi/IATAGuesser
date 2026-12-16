@@ -31,7 +31,6 @@ self.addEventListener("fetch", event => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.endsWith(".json") && url.pathname.includes("IATAairports")) return; // 7 MB data file of the classic game: not cached
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
