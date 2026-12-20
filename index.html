@@ -70,7 +70,9 @@ h1 { text-align: center; margin: 0 0 24px; font-size: 2rem; }
 .pip.on { background: var(--bad); border-color: var(--bad); }
 .combo { position: relative; width: 100%; }
 #sugg { position: absolute; left: 0; right: 0; top: 100%; margin: 6px 0 0; padding: 4px; list-style: none; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); z-index: 5; max-height: 260px; overflow-y: auto; }
-#sugg li { padding: 12px; border-radius: 6px; cursor: pointer; }
+#sugg li { padding: 10px 12px; border-radius: 6px; cursor: pointer; display: flex; align-items: baseline; gap: 8px; }
+#sugg li small { font-size: .78rem; color: var(--muted); }
+#sugg li[aria-selected="true"] small { color: inherit; opacity: .8; }
 #sugg li[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
 .kbd { font-family: var(--mono); font-size: .8em; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
 .row { display: flex; gap: 10px; width: 100%; }
@@ -107,10 +109,12 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
 .kb #input-field { padding: 10px 12px; }
 /* On touch screens suggestions are a row of chips under the field instead of a dropdown the keyboard would cover. */
 @media (pointer: coarse) {
-  #sugg { position: static; display: flex; gap: 8px; overflow-x: auto; margin: 8px 0 0; padding: 0; border: 0; box-shadow: none; background: none; max-height: none; min-height: 40px; scrollbar-width: none; }
+  #sugg { position: static; display: flex; gap: 8px; overflow-x: auto; margin: 8px 0 0; padding: 0; border: 0; box-shadow: none; background: none; max-height: none; min-height: 50px; scrollbar-width: none; }
   #sugg::-webkit-scrollbar { display: none; }
   #sugg[hidden] { display: flex; visibility: hidden; }
-  #sugg li { flex: 0 0 auto; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); white-space: nowrap; }
+  #sugg li { flex: 0 0 auto; flex-direction: column; align-items: flex-start; gap: 0; padding: 6px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); white-space: nowrap; line-height: 1.25; }
+  #sugg li:active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  #sugg li:active small { color: inherit; }
   .desk { display: none; }
 }
 </style>
@@ -142,7 +146,7 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
   <p id="share-emoji" hidden></p>
   <button id="copy-button" hidden>COPY AND SHARE RESULTS</button>
   <button id="again-button" hidden>PLAY AGAIN</button>
-  <p class="note" id="note">Name the city this airport serves. <span class="desk"><span class="kbd">↑</span> <span class="kbd">↓</span> pick a suggestion, <span class="kbd">Tab</span> completes it, <span class="kbd">Enter</span> submits.</span><span class="touch">Tap a suggestion to fill it in.</span> A hint shows the country and halves the point. Three strikes and you're out.</p>
+  <p class="note" id="note">Name the city this airport serves. <span class="desk"><span class="kbd">↑</span> <span class="kbd">↓</span> pick a suggestion, <span class="kbd">Tab</span> completes it, <span class="kbd">Enter</span> submits.</span><span class="touch">Tap a suggestion to answer.</span> A hint shows the country and halves the point. Three strikes and you're out.</p>
 </div>
 
 </div>
@@ -240,10 +244,13 @@ function showCode(code) {
 }
 
 const suggEl = $("sugg");
+// On touch screens tapping a suggestion chip submits it as the answer.
+const TAP_ANSWERS = matchMedia("(pointer: coarse)").matches;
 const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 // City list for suggestions: every city once, with its accepted spellings.
+const COUNTRY_OF = new Map(CITIES.map(c => [c.c, c.k]));
 const SUGGEST = CITIES.map(c => ({ city: c.c, keys: [norm(c.c), norm(c.c.split(",")[0]), ...(ALIASES[c.c] || []).map(norm)] }));
 let sugList = [], sugActive = -1;
 function suggest(q) {
@@ -259,8 +266,10 @@ function renderList() {
   sugList.forEach((city, i) => {
     const li = document.createElement("li");
     li.id = "sug-" + i; li.setAttribute("role", "option"); li.textContent = city;
+    const k = COUNTRY_OF.get(city);
+    if (k) { const sm = document.createElement("small"); sm.textContent = k; li.appendChild(sm); li.setAttribute("aria-label", city + ", " + k); }
     li.setAttribute("aria-selected", i === sugActive ? "true" : "false");
-    li.addEventListener("mousedown", e => { e.preventDefault(); input.value = city; closeList(); input.focus(); });
+    li.addEventListener("mousedown", e => { e.preventDefault(); input.value = city; closeList(); input.focus(); if (TAP_ANSWERS) checkGuess(); });
     suggEl.appendChild(li);
   });
   suggEl.hidden = !sugList.length;
