@@ -1,6 +1,6 @@
 // Service worker: precaches the game so it runs fully offline once installed.
 // Bump VERSION whenever a precached file changes so phones pick up the update.
-const VERSION = "v5";
+const VERSION = "v7";
 const CACHE = `iata-guesser-${VERSION}`;
 const PRECACHE = [
   "/",
