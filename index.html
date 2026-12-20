@@ -37,6 +37,7 @@
 }
 :root[data-theme="dark"] { --panel: #1b232c; --bg: #12171d; --ink: #eef2f6; --muted: #98a4b0; --line: #34404d; --accent: #8ab4f8; --accent-ink: #0b1220; --good: #5fd18b; --bad: #ff8a80; color-scheme: dark; }
 * { box-sizing: border-box; }
+[hidden]:not(#sugg) { display: none !important; }
 html { background: var(--bg); height: 100%; overflow: hidden; overscroll-behavior: none; }
 body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 16px; line-height: 1.4; -webkit-text-size-adjust: 100%; }
 /* The app is pinned to the visible part of the screen (above the keyboard), so the phone never scrolls the page. */
@@ -85,6 +86,10 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
 #feedback { min-height: 2.8em; margin: 0; font-size: 1.05rem; text-align: center; }
 #feedback.ok { color: var(--good); }
 #feedback.no { color: var(--bad); }
+#cleared { width: 100%; margin: 0; padding: 18px 16px; border-radius: 14px; background: var(--sign); color: var(--sign-ink); text-align: center; display: grid; gap: 4px; }
+#cleared[hidden] { display: none; }
+#cleared b { font-size: 1.5rem; line-height: 1.2; }
+#cleared span { font-size: .95rem; }
 #share-msg { margin: 0; text-align: center; font-size: 1.1rem; }
 #share-emoji { margin: 0; letter-spacing: .1em; text-align: center; overflow-wrap: anywhere; }
 .note { color: var(--muted); font-size: .85rem; text-align: center; margin: 0; }
@@ -132,6 +137,7 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
     <button id="enter-btn">ENTER</button>
   </div>
   <p id="feedback" aria-live="polite"></p>
+  <div id="cleared" role="status" hidden><b>🛬 Out of airports!</b><span id="cleared-sub"></span></div>
   <p id="share-msg" hidden></p>
   <p id="share-emoji" hidden></p>
   <button id="copy-button" hidden>COPY AND SHARE RESULTS</button>
@@ -302,14 +308,14 @@ function save() {
 }
 function showBoard() {
   input.hidden = false; btnRow.hidden = false; note.hidden = false; plate.hidden = false; hintLine.hidden = false;
-  shareMsg.hidden = true; shareEmoji.hidden = true; copyBtn.hidden = true; againBtn.hidden = true;
+  $("cleared").hidden = true; shareMsg.hidden = true; shareEmoji.hidden = true; copyBtn.hidden = true; againBtn.hidden = true;
 }
 function restore() {
   let d;
   try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { return false; }
   if (!d || d.v !== 1 || !d.bags) return false;
-  const over = d.strikes >= MAX_STRIKES;
   const c = BY_CODE.get(d.chosen);
+  const over = d.strikes >= MAX_STRIKES || (!c && ![1, 2, 3].some(t => (d.bags[t] || []).length));
   if (!over && !c) return false;
   score = +d.score || 0; strikes = +d.strikes || 0; round = +d.round || 0; locked = false;
   results = Array.isArray(d.results) ? d.results : []; hinted = !!d.hinted; chosen = c;
@@ -338,6 +344,7 @@ function renderStats() {
 function turn() {
   renderStats();
   if (strikes >= MAX_STRIKES) { gameOver(); save(); return; }
+  if (![1, 2, 3].some(t => bags[t].length)) { chosen = null; gameOver(); save(); return; }
   let tier = pickTier();
   if (!bags[tier].length) tier = [2, 3, 1].find(t => bags[t].length) || 1;
   chosen = bags[tier].pop();
@@ -366,14 +373,22 @@ function checkGuess() {
 }
 
 function gameOver() {
-  const text = "Wow! I just played IATAGuesser and got a score of " + fmt(score);
+  // Every airport has been asked: the run ends with a "cleared the board" banner instead of strikes.
+  const cleared = strikes < MAX_STRIKES;
+  $("cleared").hidden = !cleared;
+  if (cleared) $("cleared-sub").textContent = "You've seen all " + ENTRIES.length + " airports in the game, with " + (MAX_STRIKES - strikes) + (MAX_STRIKES - strikes === 1 ? " strike" : " strikes") + " to spare.";
+  const text = cleared
+    ? "I ran out of airports on IATAGuesser! All " + ENTRIES.length + " codes, score " + fmt(score)
+    : "Wow! I just played IATAGuesser and got a score of " + fmt(score);
   if (score > best) { best = score; bestNum.textContent = fmt(best); try { localStorage.setItem("iata-best", String(best)); } catch (e) {} }
   input.hidden = true; btnRow.hidden = true; note.hidden = true; plate.hidden = true; hintLine.hidden = true;
   feedback.className = "";
   shareMsg.textContent = text; shareMsg.hidden = false;
-  shareEmoji.textContent = results.join(""); shareEmoji.hidden = false;
+  // Long runs would print hundreds of squares, so past 60 answers show a tally instead.
+  const tally = ["🟩", "🟨", "🟥"].map(e => [e, results.filter(x => x === e).length]).filter(x => x[1]).map(x => x[0] + "×" + x[1]).join("  ");
+  shareEmoji.textContent = results.length > 60 ? tally : results.join(""); shareEmoji.hidden = false;
   copyBtn.hidden = false; againBtn.hidden = false; copyBtn.textContent = "COPY AND SHARE RESULTS";
-  copyBtn.focus();
+  copyBtn.focus({ preventScroll: true }); $("app").scrollTop = 0;
 }
 
 enter.addEventListener("click", checkGuess);
