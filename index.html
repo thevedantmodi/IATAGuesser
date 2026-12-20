@@ -99,9 +99,10 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
 /* Keyboard open on a phone: drop the title and instructions, shrink the sign, keep everything above the keyboard. */
 .kb h1, .kb #note { display: none; }
 .kb #app { padding-top: max(10px, calc(env(safe-area-inset-top, 0px) + 6px)); padding-bottom: 8px; }
-.kb #game-board { gap: 8px; }
-.kb #plate { padding: 6px 12px 10px; border-radius: 10px; }
-.kb #IATA-code { font-size: clamp(2.6rem, 14vw, 3.5rem); }
+.kb #game-board { gap: 6px; }
+.kb #plate { padding: 6px 12px; border-radius: 10px; }
+.kb #IATA-code { font-size: clamp(2.1rem, 11vw, 2.6rem); }
+.kb #tier { display: none; }
 .kb .stat b { font-size: 1.05rem; }
 .kb .pip { width: 14px; height: 14px; }
 .kb #hint-line { min-height: 1.4em; font-size: .9rem; }
@@ -116,7 +117,21 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
   #sugg li:active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   #sugg li:active small { color: inherit; }
   .desk { display: none; }
+  /* Keyboard open: the chips and HINT float in a bar pinned to the top edge of the keyboard (the bottom of the visible viewport). */
+  #kbbar { position: fixed; z-index: 10; left: 0; right: 0; top: calc(var(--vv-top, 0px) + var(--vv-h, 100dvh)); transform: translateY(-100%);
+    display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 4px max(12px, env(safe-area-inset-right, 0px)) 6px max(12px, env(safe-area-inset-left, 0px));
+    background: var(--bg); border-top: 1px solid var(--line); box-shadow: 0 -4px 14px rgba(0,0,0,.08); }
+  #kbbar #sugg { flex: 1; min-width: 0; margin: 0; min-height: 0; }
+  #kbbar #hint-btn { flex: 0 0 auto; min-height: 44px; padding: 0 14px; font-size: .85rem; }
+  .kb #btn-row { display: none; }
+  /* Keep the last answer's result visible above the field rather than under the keyboard bar. */
+  .kb #game-board > * { order: 3; }
+  .kb #plate, .kb #stats { order: 0; }
+  .kb #hint-line, .kb #feedback { order: 1; min-height: 0; }
+  .kb .combo { order: 2; }
+  .kb #app { padding-bottom: 76px; }
 }
+#kbbar[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -141,6 +156,7 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
     <button id="enter-btn">ENTER</button>
   </div>
   <p id="feedback" aria-live="polite"></p>
+  <div id="kbbar" hidden></div>
   <div id="cleared" role="status" hidden><b>🛬 Out of airports!</b><span id="cleared-sub"></span></div>
   <p id="share-msg" hidden></p>
   <p id="share-emoji" hidden></p>
@@ -415,8 +431,14 @@ enter.addEventListener("click", checkGuess);
   window.addEventListener("scroll", fit);
   fit();
   if (touch) {
-    input.addEventListener("focus", () => { root.classList.add("kb"); fit(); });
-    input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) root.classList.remove("kb"); fit(); }, 50));
+    // While the keyboard is up, the suggestion chips and HINT move into a bar that sits on top of the keyboard.
+    const kbbar = $("kbbar"), combo = suggEl.parentNode;
+    const dock = on => {
+      root.classList.toggle("kb", on); kbbar.hidden = !on;
+      if (on) kbbar.append(suggEl, hintBtn); else { combo.appendChild(suggEl); btnRow.prepend(hintBtn); }
+    };
+    input.addEventListener("focus", () => { dock(true); fit(); });
+    input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) dock(false); fit(); }, 50));
   }
 })();
 hintBtn.addEventListener("click", () => { hinted = true; hintLine.textContent = "Hint: it's in " + chosen.country; hintBtn.disabled = true; save(); input.focus(); });
