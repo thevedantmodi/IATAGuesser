@@ -215,12 +215,12 @@ async function flipOnce(f, to, ms) {
 async function flapTo(f, target, delay) {
   const gen = ++f.gen;
   if (delay) await new Promise(r => setTimeout(r, delay));
-  let i = FLAP_CHARS.indexOf(f.cur), end = FLAP_CHARS.indexOf(target);
+  const N = FLAP_CHARS.length, end = FLAP_CHARS.indexOf(target);
   if (end < 0) { flapSet(f, target); return; }
-  while (i !== end && gen === f.gen) {
-    i = (i + 1) % FLAP_CHARS.length;
-    const left = (end - i + FLAP_CHARS.length) % FLAP_CHARS.length;
-    try { await flipOnce(f, FLAP_CHARS[i], left < 3 ? 120 : 56); } catch (e) { break; }
+  // At most 4 flips per tile, so the code is readable in about half a second.
+  const steps = Math.min(4, (end - FLAP_CHARS.indexOf(f.cur) + N) % N);
+  for (let k = steps - 1; k >= 0 && gen === f.gen; k--) {
+    try { await flipOnce(f, FLAP_CHARS[(end - k + N) % N], k ? 50 : 90); } catch (e) { break; }
   }
   if (gen === f.gen && f.cur !== target) flapSet(f, target);
 }
@@ -229,7 +229,7 @@ function showCode(code) {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches || !Element.prototype.animate;
   flaps.forEach((f, i) => {
     const ch = (code[i] || " ").toUpperCase();
-    if (still) { f.gen++; flapSet(f, ch); } else flapTo(f, ch, i * 110);
+    if (still) { f.gen++; flapSet(f, ch); } else flapTo(f, ch, i * 40);
   });
 }
 
