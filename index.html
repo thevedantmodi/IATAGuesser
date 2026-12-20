@@ -37,6 +37,7 @@
 }
 :root[data-theme="dark"] { --panel: #1b232c; --bg: #12171d; --ink: #eef2f6; --muted: #98a4b0; --line: #34404d; --accent: #8ab4f8; --accent-ink: #0b1220; --good: #5fd18b; --bad: #ff8a80; color-scheme: dark; }
 * { box-sizing: border-box; }
+[hidden]:not(#sugg) { display: none !important; }
 html { background: var(--bg); height: 100%; overflow: hidden; overscroll-behavior: none; }
 body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 16px; line-height: 1.4; -webkit-text-size-adjust: 100%; }
 /* The app is pinned to the visible part of the screen (above the keyboard), so the phone never scrolls the page. */
@@ -69,7 +70,9 @@ h1 { text-align: center; margin: 0 0 24px; font-size: 2rem; }
 .pip.on { background: var(--bad); border-color: var(--bad); }
 .combo { position: relative; width: 100%; }
 #sugg { position: absolute; left: 0; right: 0; top: 100%; margin: 6px 0 0; padding: 4px; list-style: none; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); z-index: 5; max-height: 260px; overflow-y: auto; }
-#sugg li { padding: 12px; border-radius: 6px; cursor: pointer; }
+#sugg li { padding: 10px 12px; border-radius: 6px; cursor: pointer; display: flex; align-items: baseline; gap: 8px; }
+#sugg li small { font-size: .78rem; color: var(--muted); }
+#sugg li[aria-selected="true"] small { color: inherit; opacity: .8; }
 #sugg li[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
 .kbd { font-family: var(--mono); font-size: .8em; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
 .row { display: flex; gap: 10px; width: 100%; }
@@ -85,6 +88,10 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
 #feedback { min-height: 2.8em; margin: 0; font-size: 1.05rem; text-align: center; }
 #feedback.ok { color: var(--good); }
 #feedback.no { color: var(--bad); }
+#cleared { width: 100%; margin: 0; padding: 18px 16px; border-radius: 14px; background: var(--sign); color: var(--sign-ink); text-align: center; display: grid; gap: 4px; }
+#cleared[hidden] { display: none; }
+#cleared b { font-size: 1.5rem; line-height: 1.2; }
+#cleared span { font-size: .95rem; }
 #share-msg { margin: 0; text-align: center; font-size: 1.1rem; }
 #share-emoji { margin: 0; letter-spacing: .1em; text-align: center; overflow-wrap: anywhere; }
 .note { color: var(--muted); font-size: .85rem; text-align: center; margin: 0; }
@@ -102,10 +109,12 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
 .kb #input-field { padding: 10px 12px; }
 /* On touch screens suggestions are a row of chips under the field instead of a dropdown the keyboard would cover. */
 @media (pointer: coarse) {
-  #sugg { position: static; display: flex; gap: 8px; overflow-x: auto; margin: 8px 0 0; padding: 0; border: 0; box-shadow: none; background: none; max-height: none; min-height: 40px; scrollbar-width: none; }
+  #sugg { position: static; display: flex; gap: 8px; overflow-x: auto; margin: 8px 0 0; padding: 0; border: 0; box-shadow: none; background: none; max-height: none; min-height: 50px; scrollbar-width: none; }
   #sugg::-webkit-scrollbar { display: none; }
   #sugg[hidden] { display: flex; visibility: hidden; }
-  #sugg li { flex: 0 0 auto; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); white-space: nowrap; }
+  #sugg li { flex: 0 0 auto; flex-direction: column; align-items: flex-start; gap: 0; padding: 6px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); white-space: nowrap; line-height: 1.25; }
+  #sugg li:active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  #sugg li:active small { color: inherit; }
   .desk { display: none; }
 }
 </style>
@@ -132,11 +141,12 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
     <button id="enter-btn">ENTER</button>
   </div>
   <p id="feedback" aria-live="polite"></p>
+  <div id="cleared" role="status" hidden><b>🛬 Out of airports!</b><span id="cleared-sub"></span></div>
   <p id="share-msg" hidden></p>
   <p id="share-emoji" hidden></p>
   <button id="copy-button" hidden>COPY AND SHARE RESULTS</button>
   <button id="again-button" hidden>PLAY AGAIN</button>
-  <p class="note" id="note">Name the city this airport serves. <span class="desk"><span class="kbd">↑</span> <span class="kbd">↓</span> pick a suggestion, <span class="kbd">Tab</span> completes it, <span class="kbd">Enter</span> submits.</span><span class="touch">Tap a suggestion to fill it in.</span> A hint shows the country and halves the point. Three strikes and you're out.</p>
+  <p class="note" id="note">Name the city this airport serves. <span class="desk"><span class="kbd">↑</span> <span class="kbd">↓</span> pick a suggestion, <span class="kbd">Tab</span> completes it, <span class="kbd">Enter</span> submits.</span><span class="touch">Tap a suggestion to answer.</span> A hint shows the country and halves the point. Three strikes and you're out.</p>
 </div>
 
 </div>
@@ -234,10 +244,13 @@ function showCode(code) {
 }
 
 const suggEl = $("sugg");
+// On touch screens tapping a suggestion chip submits it as the answer.
+const TAP_ANSWERS = matchMedia("(pointer: coarse)").matches;
 const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 // City list for suggestions: every city once, with its accepted spellings.
+const COUNTRY_OF = new Map(CITIES.map(c => [c.c, c.k]));
 const SUGGEST = CITIES.map(c => ({ city: c.c, keys: [norm(c.c), norm(c.c.split(",")[0]), ...(ALIASES[c.c] || []).map(norm)] }));
 let sugList = [], sugActive = -1;
 function suggest(q) {
@@ -253,8 +266,10 @@ function renderList() {
   sugList.forEach((city, i) => {
     const li = document.createElement("li");
     li.id = "sug-" + i; li.setAttribute("role", "option"); li.textContent = city;
+    const k = COUNTRY_OF.get(city);
+    if (k) { const sm = document.createElement("small"); sm.textContent = k; li.appendChild(sm); li.setAttribute("aria-label", city + ", " + k); }
     li.setAttribute("aria-selected", i === sugActive ? "true" : "false");
-    li.addEventListener("mousedown", e => { e.preventDefault(); input.value = city; closeList(); input.focus(); });
+    li.addEventListener("mousedown", e => { e.preventDefault(); input.value = city; closeList(); input.focus(); if (TAP_ANSWERS) checkGuess(); });
     suggEl.appendChild(li);
   });
   suggEl.hidden = !sugList.length;
@@ -302,14 +317,14 @@ function save() {
 }
 function showBoard() {
   input.hidden = false; btnRow.hidden = false; note.hidden = false; plate.hidden = false; hintLine.hidden = false;
-  shareMsg.hidden = true; shareEmoji.hidden = true; copyBtn.hidden = true; againBtn.hidden = true;
+  $("cleared").hidden = true; shareMsg.hidden = true; shareEmoji.hidden = true; copyBtn.hidden = true; againBtn.hidden = true;
 }
 function restore() {
   let d;
   try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { return false; }
   if (!d || d.v !== 1 || !d.bags) return false;
-  const over = d.strikes >= MAX_STRIKES;
   const c = BY_CODE.get(d.chosen);
+  const over = d.strikes >= MAX_STRIKES || (!c && ![1, 2, 3].some(t => (d.bags[t] || []).length));
   if (!over && !c) return false;
   score = +d.score || 0; strikes = +d.strikes || 0; round = +d.round || 0; locked = false;
   results = Array.isArray(d.results) ? d.results : []; hinted = !!d.hinted; chosen = c;
@@ -338,6 +353,7 @@ function renderStats() {
 function turn() {
   renderStats();
   if (strikes >= MAX_STRIKES) { gameOver(); save(); return; }
+  if (![1, 2, 3].some(t => bags[t].length)) { chosen = null; gameOver(); save(); return; }
   let tier = pickTier();
   if (!bags[tier].length) tier = [2, 3, 1].find(t => bags[t].length) || 1;
   chosen = bags[tier].pop();
@@ -366,14 +382,22 @@ function checkGuess() {
 }
 
 function gameOver() {
-  const text = "Wow! I just played IATAGuesser and got a score of " + fmt(score);
+  // Every airport has been asked: the run ends with a "cleared the board" banner instead of strikes.
+  const cleared = strikes < MAX_STRIKES;
+  $("cleared").hidden = !cleared;
+  if (cleared) $("cleared-sub").textContent = "You've seen all " + ENTRIES.length + " airports in the game, with " + (MAX_STRIKES - strikes) + (MAX_STRIKES - strikes === 1 ? " strike" : " strikes") + " to spare.";
+  const text = cleared
+    ? "I ran out of airports on IATAGuesser! All " + ENTRIES.length + " codes, score " + fmt(score)
+    : "Wow! I just played IATAGuesser and got a score of " + fmt(score);
   if (score > best) { best = score; bestNum.textContent = fmt(best); try { localStorage.setItem("iata-best", String(best)); } catch (e) {} }
   input.hidden = true; btnRow.hidden = true; note.hidden = true; plate.hidden = true; hintLine.hidden = true;
   feedback.className = "";
   shareMsg.textContent = text; shareMsg.hidden = false;
-  shareEmoji.textContent = results.join(""); shareEmoji.hidden = false;
+  // Long runs would print hundreds of squares, so past 60 answers show a tally instead.
+  const tally = ["🟩", "🟨", "🟥"].map(e => [e, results.filter(x => x === e).length]).filter(x => x[1]).map(x => x[0] + "×" + x[1]).join("  ");
+  shareEmoji.textContent = results.length > 60 ? tally : results.join(""); shareEmoji.hidden = false;
   copyBtn.hidden = false; againBtn.hidden = false; copyBtn.textContent = "COPY AND SHARE RESULTS";
-  copyBtn.focus();
+  copyBtn.focus({ preventScroll: true }); $("app").scrollTop = 0;
 }
 
 enter.addEventListener("click", checkGuess);
