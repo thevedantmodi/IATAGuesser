@@ -48,7 +48,18 @@ h1 { text-align: center; margin: 0 0 24px; font-size: 2rem; }
 #game-board { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 420px; margin: 0 auto; }
 #plate { width: 100%; background: var(--sign); color: var(--sign-ink); border-radius: 14px; padding: 14px 16px 18px; display: grid; gap: 4px; text-align: center; }
 #tier { font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; opacity: .75; }
-#IATA-code { margin: 0; font-family: var(--mono); font-weight: 700; font-size: clamp(4rem, 22vw, 6rem); letter-spacing: .1em; padding-left: .1em; line-height: 1; }
+#IATA-code { margin: 0; font-family: var(--mono); font-weight: 700; font-size: clamp(4rem, 22vw, 6rem); line-height: 1; display: flex; justify-content: center; gap: .08em; }
+/* Split-flap (departure board) tiles: each letter is a top and bottom half, and a change flips the halves over like a Solari board. */
+.flap { position: relative; width: .82em; height: 1.18em; perspective: 3em; color: #f5f3ea; }
+.flap .half { position: absolute; left: 0; right: 0; height: 50%; overflow: hidden; background: #1d232b; }
+.flap .t { top: 0; border-radius: .09em .09em 0 0; background: linear-gradient(#262d36, #1d232b); transform-origin: 50% 100%; }
+.flap .b { bottom: 0; border-radius: 0 0 .09em .09em; background: linear-gradient(#1a1f26, #14181e); transform-origin: 50% 0; }
+.flap .half span { position: absolute; left: 0; right: 0; height: 200%; display: flex; align-items: center; justify-content: center; }
+.flap .t span { top: 0; }
+.flap .b span { bottom: 0; }
+.flap .fold { visibility: hidden; backface-visibility: hidden; z-index: 2; }
+.flap::after { content: ""; position: absolute; left: 0; right: 0; top: calc(50% - .015em); height: .03em; background: rgba(0,0,0,.6); z-index: 3; }
+.flap::before { content: ""; position: absolute; inset: 0; border-radius: .09em; box-shadow: 0 .04em .08em rgba(0,0,0,.35); }
 .stats { display: flex; justify-content: space-between; align-items: center; width: 100%; gap: 12px; }
 .stat { display: grid; gap: 2px; }
 .stat b { font-family: var(--mono); font-size: 1.3rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
@@ -82,7 +93,7 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
 .kb h1, .kb #note { display: none; }
 .kb #app { padding-top: max(10px, calc(env(safe-area-inset-top, 0px) + 6px)); padding-bottom: 8px; }
 .kb #game-board { gap: 8px; }
-.kb #plate { padding: 6px 12px 8px; border-radius: 10px; }
+.kb #plate { padding: 6px 12px 10px; border-radius: 10px; }
 .kb #IATA-code { font-size: clamp(2.6rem, 14vw, 3.5rem); }
 .kb .stat b { font-size: 1.05rem; }
 .kb .pip { width: 14px; height: 14px; }
@@ -105,7 +116,7 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
 <h1>IATA Guesser</h1>
 
 <div id="game-board">
-  <div id="plate"><span id="tier"></span><h2 id="IATA-code"></h2></div>
+  <div id="plate"><span id="tier"></span><h2 id="IATA-code" aria-live="polite"></h2></div>
   <div class="stats" id="stats">
     <div class="stat"><b id="score">0</b><span>Score</span></div>
     <div class="stat"><b id="best">0</b><span>Best</span></div>
@@ -166,6 +177,50 @@ const tierEl = $("tier"), plate = $("plate"), statsEl = $("stats"), hintLine = $
 const codeEl = $("IATA-code"), input = $("input-field"), enter = $("enter-btn"),
   feedback = $("feedback"), shareMsg = $("share-msg"), shareEmoji = $("share-emoji"), copyBtn = $("copy-button"),
   againBtn = $("again-button"), note = $("note");
+
+// Split-flap board: three tiles that flip through the alphabet to land on each new code.
+const FLAP_CHARS = " ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const flaps = [0, 1, 2].map(() => {
+  const el = document.createElement("span");
+  el.className = "flap"; el.setAttribute("aria-hidden", "true");
+  el.innerHTML = '<span class="half t"><span></span></span><span class="half b"><span></span></span>' +
+    '<span class="half t fold"><span></span></span><span class="half b fold"><span></span></span>';
+  codeEl.appendChild(el);
+  const [top, bot, ftop, fbot] = el.querySelectorAll(".half > span");
+  return { el, top, bot, ftop, fbot, ft: ftop.parentNode, fb: fbot.parentNode, cur: " ", gen: 0 };
+});
+const flapSet = (f, ch) => { f.cur = ch; f.top.textContent = f.bot.textContent = ch; };
+async function flipOnce(f, to, ms) {
+  const from = f.cur;
+  f.top.textContent = to; f.bot.textContent = from;
+  f.ftop.textContent = from; f.fbot.textContent = to;
+  f.ft.style.visibility = f.fb.style.visibility = "visible";
+  await f.ft.animate([{ transform: "rotateX(0deg)" }, { transform: "rotateX(-90deg)" }], { duration: ms / 2, easing: "ease-in", fill: "forwards" }).finished;
+  f.ft.style.visibility = "hidden";
+  await f.fb.animate([{ transform: "rotateX(90deg)" }, { transform: "rotateX(0deg)" }], { duration: ms / 2, easing: "ease-out", fill: "forwards" }).finished;
+  f.fb.style.visibility = "hidden";
+  f.bot.textContent = to; f.cur = to;
+}
+async function flapTo(f, target, delay) {
+  const gen = ++f.gen;
+  if (delay) await new Promise(r => setTimeout(r, delay));
+  let i = FLAP_CHARS.indexOf(f.cur), end = FLAP_CHARS.indexOf(target);
+  if (end < 0) { flapSet(f, target); return; }
+  while (i !== end && gen === f.gen) {
+    i = (i + 1) % FLAP_CHARS.length;
+    const left = (end - i + FLAP_CHARS.length) % FLAP_CHARS.length;
+    try { await flipOnce(f, FLAP_CHARS[i], left < 3 ? 120 : 56); } catch (e) { break; }
+  }
+  if (gen === f.gen && f.cur !== target) flapSet(f, target);
+}
+function showCode(code) {
+  codeEl.setAttribute("aria-label", code.split("").join(" "));
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches || !Element.prototype.animate;
+  flaps.forEach((f, i) => {
+    const ch = (code[i] || " ").toUpperCase();
+    if (still) { f.gen++; flapSet(f, ch); } else flapTo(f, ch, i * 110);
+  });
+}
 
 const suggEl = $("sugg");
 const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -253,7 +308,7 @@ function restore() {
   renderStats();
   if (over) { gameOver(); return true; }
   tierEl.textContent = TIER[chosen.tier];
-  codeEl.textContent = chosen.code;
+  showCode(chosen.code);
   hintLine.textContent = hinted ? "Hint: it's in " + chosen.country : ""; hintBtn.disabled = hinted;
   if (Array.isArray(d.fb)) { feedback.className = d.fb[0] || ""; feedback.textContent = d.fb[1] || ""; }
   input.value = d.input || ""; closeList();
@@ -279,7 +334,7 @@ function turn() {
   round++;
   hinted = false; hintLine.textContent = ""; hintBtn.disabled = false;
   tierEl.textContent = TIER[chosen.tier];
-  codeEl.textContent = chosen.code;
+  showCode(chosen.code);
   input.value = ""; closeList(); save(); if (round > 1 || !matchMedia("(pointer: coarse)").matches) input.focus({ preventScroll: true });
 }
 
