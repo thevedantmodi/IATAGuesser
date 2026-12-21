@@ -45,7 +45,23 @@ body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; bac
   padding-top: max(24px, calc(env(safe-area-inset-top, 0px) + 12px)); padding-bottom: max(24px, calc(env(safe-area-inset-bottom, 0px) + 12px));
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 button, #sugg li { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-h1 { text-align: center; margin: 0 0 24px; font-size: 2rem; }
+h1 { text-align: center; margin: 0 0 14px; font-size: 2rem; }
+/* Easy / Normal switch under the title. */
+.seg { display: flex; width: max-content; margin: 0 auto 18px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); }
+.seg button { min-height: 36px; padding: 6px 18px; border-radius: 999px; background: transparent; color: var(--muted); font-size: .85rem; letter-spacing: .08em; text-transform: uppercase; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+/* Easy mode: four city buttons instead of the text field. */
+#choices { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#choices button { min-height: 64px; padding: 8px 10px; display: grid; align-content: center; gap: 2px; background: var(--panel); color: var(--ink); border: 2px solid var(--line); letter-spacing: 0; font-size: 1.05rem; line-height: 1.2; }
+#choices button small { font-size: .75rem; font-weight: 500; color: var(--muted); }
+#choices button:disabled { opacity: .3; cursor: default; }
+#choices button:not(:disabled):active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+#choices button:not(:disabled):active small { color: inherit; }
+#choices .key { font-family: var(--mono); font-size: .7rem; color: var(--muted); }
+@media (pointer: coarse) { #choices .key { display: none; } }
+.easy .for-normal, .normal .for-easy { display: none; }
+.easy #hint-btn { flex: 1; }
+.easy .combo { display: none; }
 #game-board { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 420px; margin: 0 auto; }
 #plate { width: 100%; background: var(--sign); color: var(--sign-ink); border-radius: 14px; padding: 14px 16px 18px; display: grid; gap: 4px; text-align: center; }
 #tier { font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; opacity: .75; }
@@ -138,6 +154,10 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
 <div id="app">
 
 <h1>IATA Guesser</h1>
+<div class="seg" id="mode" role="group" aria-label="Difficulty">
+  <button type="button" data-mode="easy" aria-pressed="false">Easy</button>
+  <button type="button" data-mode="normal" aria-pressed="true">Normal</button>
+</div>
 
 <div id="game-board">
   <div id="plate"><span id="tier"></span><h2 id="IATA-code" aria-live="polite"></h2></div>
@@ -151,6 +171,7 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
     <input type="text" id="input-field" enterkeyhint="go" autocorrect="off" placeholder="City" aria-label="City for this airport code" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="sugg" aria-autocomplete="list">
     <ul id="sugg" role="listbox" hidden></ul>
   </div>
+  <div id="choices" role="group" aria-label="Pick the city" hidden></div>
   <div class="row" id="btn-row">
     <button id="hint-btn" class="ghost" type="button">HINT</button>
     <button id="enter-btn">ENTER</button>
@@ -162,7 +183,7 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
   <p id="share-emoji" hidden></p>
   <button id="copy-button" hidden>COPY AND SHARE RESULTS</button>
   <button id="again-button" hidden>PLAY AGAIN</button>
-  <p class="note" id="note">Name the city this airport serves. <span class="desk"><span class="kbd">↑</span> <span class="kbd">↓</span> pick a suggestion, <span class="kbd">Tab</span> completes it, <span class="kbd">Enter</span> submits.</span><span class="touch">Tap a suggestion to answer.</span> A hint shows the country and halves the point. Three strikes and you're out.</p>
+  <p class="note" id="note"><span class="for-easy">Pick the city this airport serves<span class="desk"> (or press <span class="kbd">1</span>–<span class="kbd">4</span>)</span>. A hint removes two wrong answers and halves the point. Three strikes and you're out.</span><span class="for-normal">Name the city this airport serves. <span class="desk"><span class="kbd">↑</span> <span class="kbd">↓</span> pick a suggestion, <span class="kbd">Tab</span> completes it, <span class="kbd">Enter</span> submits.</span><span class="touch">Tap a suggestion to answer.</span> A hint shows the country and halves the point. Three strikes and you're out.</span></p>
 </div>
 
 </div>
@@ -212,8 +233,14 @@ const ALIASES = {
 const MAX_STRIKES = 3;
 const $ = id => document.getElementById(id);
 const TIER = { 1: "Medium", 2: "Hard", 3: "Brutal" };
+// Two modes, each with its own saved game and best score. Normal keeps the original storage keys.
+let MODE = "normal";
+try { if (localStorage.getItem("iata-mode") === "easy") MODE = "easy"; } catch (e) {}
+const EASY = () => MODE === "easy";
+const BEST_KEY = () => EASY() ? "iata-best-easy" : "iata-best";
 let best = 0;
-try { best = Number(localStorage.getItem("iata-best")) || 0; } catch (e) {}
+const loadBest = () => { best = 0; try { best = Number(localStorage.getItem(BEST_KEY())) || 0; } catch (e) {} };
+loadBest();
 const fmt = n => Number.isInteger(n) ? String(n) : n.toFixed(1);
 const tierEl = $("tier"), plate = $("plate"), statsEl = $("stats"), hintLine = $("hint-line"), hintBtn = $("hint-btn"), btnRow = $("btn-row"),
   scoreNum = $("score"), bestNum = $("best"), pipsEl = $("pips");
@@ -308,11 +335,31 @@ CITIES.forEach(c => {
   c.a.forEach(code => ENTRIES.push({ code, city: c.c, country: c.k, tier: c.t, names }));
 });
 
-let score, strikes, round, chosen, locked, results, bags, hinted;
+let score, strikes, round, chosen, locked, results, bags, hinted, opts = [], gone = [];
+// Easy mode only asks the well-known airports (the two easier tiers) and offers four cities to pick from.
+const EASY_CITIES = CITIES.filter(c => c.t <= 2).map(c => c.c);
+const POOL_SIZE = () => EASY() ? ENTRIES.filter(e => e.tier <= 2).length : ENTRIES.length;
+const choicesEl = $("choices");
+function makeOptions() {
+  const others = shuffle(EASY_CITIES.filter(c => c !== chosen.city)).slice(0, 3);
+  opts = shuffle([chosen.city, ...others]); gone = [];
+}
+function renderChoices() {
+  choicesEl.innerHTML = "";
+  opts.forEach((city, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.disabled = gone.includes(city);
+    b.innerHTML = '<span class="key"></span><span></span><small></small>';
+    b.children[0].textContent = i + 1; b.children[1].textContent = city; b.children[2].textContent = COUNTRY_OF.get(city) || "";
+    b.setAttribute("aria-label", city + ", " + (COUNTRY_OF.get(city) || ""));
+    b.addEventListener("click", () => pick(city));
+    choicesEl.appendChild(b);
+  });
+}
 
 function newGame() {
   score = 0; strikes = 0; round = 0; locked = false; results = [];
-  bags = { 1: shuffle(ENTRIES.filter(e => e.tier === 1)), 2: shuffle(ENTRIES.filter(e => e.tier === 2)), 3: shuffle(ENTRIES.filter(e => e.tier === 3)) };
+  bags = { 1: shuffle(ENTRIES.filter(e => e.tier === 1)), 2: shuffle(ENTRIES.filter(e => e.tier === 2)), 3: EASY() ? [] : shuffle(ENTRIES.filter(e => e.tier === 3)) };
   showBoard();
   feedback.textContent = ""; feedback.className = "";
   turn();
@@ -320,30 +367,31 @@ function newGame() {
 
 function pickTier() {
   const r = Math.random();
+  if (EASY()) return round < 5 ? (r < 0.75 ? 1 : 2) : (r < 0.4 ? 1 : 2);
   if (round < 3) return r < 0.6 ? 1 : 2;
   if (round < 8) return r < 0.7 ? 2 : (r < 0.85 ? 1 : 3);
   return r < 0.65 ? 3 : 2;
 }
 
 // Save the game in progress so it survives iOS closing the app in the background.
-const SAVE_KEY = "iata-game";
 const BY_CODE = new Map(ENTRIES.map(e => [e.code, e]));
+const SAVE_KEY = () => EASY() ? "iata-game-easy" : "iata-game";
 function save() {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({
-      v: 1, score, strikes, round, results, hinted, chosen: chosen ? chosen.code : null,
+    localStorage.setItem(SAVE_KEY(), JSON.stringify({
+      v: 1, score, strikes, round, results, hinted, chosen: chosen ? chosen.code : null, opts, gone,
       bags: { 1: bags[1].map(e => e.code), 2: bags[2].map(e => e.code), 3: bags[3].map(e => e.code) },
       fb: [feedback.className, feedback.textContent], input: input.value
     }));
   } catch (e) {}
 }
 function showBoard() {
-  input.hidden = false; btnRow.hidden = false; note.hidden = false; plate.hidden = false; hintLine.hidden = false;
+  input.hidden = EASY(); enter.hidden = EASY(); choicesEl.hidden = !EASY(); btnRow.hidden = false; note.hidden = false; plate.hidden = false; hintLine.hidden = false;
   $("cleared").hidden = true; shareMsg.hidden = true; shareEmoji.hidden = true; copyBtn.hidden = true; againBtn.hidden = true;
 }
 function restore() {
   let d;
-  try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { return false; }
+  try { d = JSON.parse(localStorage.getItem(SAVE_KEY())); } catch (e) { return false; }
   if (!d || d.v !== 1 || !d.bags) return false;
   const c = BY_CODE.get(d.chosen);
   const over = d.strikes >= MAX_STRIKES || (!c && ![1, 2, 3].some(t => (d.bags[t] || []).length));
@@ -355,12 +403,16 @@ function restore() {
   showBoard();
   renderStats();
   if (over) { gameOver(); return true; }
-  tierEl.textContent = TIER[chosen.tier];
+  tierEl.textContent = EASY() ? "Easy" : TIER[chosen.tier];
   showCode(chosen.code);
-  hintLine.textContent = hinted ? "Hint: it's in " + chosen.country : ""; hintBtn.disabled = hinted;
+  if (EASY()) {
+    if (Array.isArray(d.opts) && d.opts.length === 4 && d.opts.includes(chosen.city)) { opts = d.opts; gone = Array.isArray(d.gone) ? d.gone : []; } else makeOptions();
+    renderChoices();
+  }
+  hintLine.textContent = hinted ? hintText() : ""; hintBtn.disabled = hinted;
   if (Array.isArray(d.fb)) { feedback.className = d.fb[0] || ""; feedback.textContent = d.fb[1] || ""; }
   input.value = d.input || ""; closeList();
-  if (!matchMedia("(pointer: coarse)").matches) input.focus({ preventScroll: true });
+  if (!EASY() && !matchMedia("(pointer: coarse)").matches) input.focus({ preventScroll: true });
   return true;
 }
 
@@ -382,22 +434,29 @@ function turn() {
   // Don't ask for a second airport of a city that was just asked.
   round++;
   hinted = false; hintLine.textContent = ""; hintBtn.disabled = false;
-  tierEl.textContent = TIER[chosen.tier];
+  tierEl.textContent = EASY() ? "Easy" : TIER[chosen.tier];
   showCode(chosen.code);
-  input.value = ""; closeList(); save(); if (round > 1 || !matchMedia("(pointer: coarse)").matches) input.focus({ preventScroll: true });
+  if (EASY()) { makeOptions(); renderChoices(); }
+  input.value = ""; closeList(); save();
+  if (!EASY() && (round > 1 || !matchMedia("(pointer: coarse)").matches)) input.focus({ preventScroll: true });
 }
 
 function checkGuess() {
   closeList();
   const g = norm(input.value);
   if (!g) { feedback.className = "no"; feedback.textContent = "Type a city first."; return; }
-  const ok = chosen.names.has(g);
+  grade(chosen.names.has(g));
+}
+// Easy mode: a tapped city button is the answer.
+function pick(city) { if (chosen && !gone.includes(city)) grade(city === chosen.city); }
+function grade(ok) {
   if (ok) {
     score += hinted ? 0.5 : 1; results.push(hinted ? "🟨" : "🟩");
     feedback.className = "ok"; feedback.textContent = "Correct! " + chosen.code + " is " + chosen.city + ".";
   } else {
     strikes++; results.push("🟥");
-    input.classList.remove("shake"); void input.offsetWidth; input.classList.add("shake");
+    const shaker = EASY() ? choicesEl : input;
+    shaker.classList.remove("shake"); void shaker.offsetWidth; shaker.classList.add("shake");
     feedback.className = "no"; feedback.textContent = "Wrong! " + chosen.code + " is the code for " + chosen.city + ", " + chosen.country + ".";
   }
   turn();
@@ -407,12 +466,12 @@ function gameOver() {
   // Every airport has been asked: the run ends with a "cleared the board" banner instead of strikes.
   const cleared = strikes < MAX_STRIKES;
   $("cleared").hidden = !cleared;
-  if (cleared) $("cleared-sub").textContent = "You've seen all " + ENTRIES.length + " airports in the game, with " + (MAX_STRIKES - strikes) + (MAX_STRIKES - strikes === 1 ? " strike" : " strikes") + " to spare.";
+  if (cleared) $("cleared-sub").textContent = "You've seen all " + POOL_SIZE() + " airports in " + (EASY() ? "easy mode" : "the game") + ", with " + (MAX_STRIKES - strikes) + (MAX_STRIKES - strikes === 1 ? " strike" : " strikes") + " to spare.";
   const text = cleared
-    ? "I ran out of airports on IATAGuesser! All " + ENTRIES.length + " codes, score " + fmt(score)
-    : "Wow! I just played IATAGuesser and got a score of " + fmt(score);
-  if (score > best) { best = score; bestNum.textContent = fmt(best); try { localStorage.setItem("iata-best", String(best)); } catch (e) {} }
-  input.hidden = true; btnRow.hidden = true; note.hidden = true; plate.hidden = true; hintLine.hidden = true;
+    ? "I ran out of airports on IATAGuesser" + (EASY() ? " (easy mode)" : "") + "! All " + POOL_SIZE() + " codes, score " + fmt(score)
+    : "Wow! I just played IATAGuesser" + (EASY() ? " on easy" : "") + " and got a score of " + fmt(score);
+  if (score > best) { best = score; bestNum.textContent = fmt(best); try { localStorage.setItem(BEST_KEY(), String(best)); } catch (e) {} }
+  input.hidden = true; choicesEl.hidden = true; btnRow.hidden = true; note.hidden = true; plate.hidden = true; hintLine.hidden = true;
   feedback.className = "";
   shareMsg.textContent = text; shareMsg.hidden = false;
   // Long runs would print hundreds of squares, so past 60 answers show a tally instead.
@@ -447,7 +506,37 @@ enter.addEventListener("click", checkGuess);
     input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) dock(false); fit(); }, 50));
   }
 })();
-hintBtn.addEventListener("click", () => { hinted = true; hintLine.textContent = "Hint: it's in " + chosen.country; hintBtn.disabled = true; save(); input.focus(); });
+// Normal: the hint shows the country. Easy: it removes two wrong answers.
+function hintText() { return EASY() ? "Hint: two wrong answers removed" : "Hint: it's in " + chosen.country; }
+hintBtn.addEventListener("click", () => {
+  if (!chosen || hinted) return;
+  hinted = true; hintBtn.disabled = true;
+  if (EASY()) { gone = shuffle(opts.filter(c => c !== chosen.city)).slice(0, 2); renderChoices(); }
+  hintLine.textContent = hintText(); save();
+  if (!EASY()) input.focus();
+});
+// Number keys 1-4 answer in easy mode.
+document.addEventListener("keydown", e => {
+  if (!EASY() || choicesEl.hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+  const i = "1234".indexOf(e.key);
+  if (i >= 0 && opts[i]) { e.preventDefault(); pick(opts[i]); }
+});
+// Switching mode keeps the other mode's game saved, and picks up this mode's saved game (or starts one).
+const modeBtns = [...document.querySelectorAll("#mode button")];
+function applyMode() {
+  document.documentElement.classList.toggle("easy", EASY());
+  document.documentElement.classList.toggle("normal", !EASY());
+  modeBtns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === MODE)));
+}
+modeBtns.forEach(b => b.addEventListener("click", () => {
+  if (b.dataset.mode === MODE) return;
+  save();
+  MODE = b.dataset.mode; try { localStorage.setItem("iata-mode", MODE); } catch (e) {}
+  applyMode(); loadBest();
+  feedback.textContent = ""; feedback.className = ""; hintLine.textContent = "";
+  if (!restore()) newGame();
+}));
+applyMode();
 input.addEventListener("input", () => { sugList = suggest(input.value); sugActive = -1; renderList(); save(); });
 input.addEventListener("blur", closeList);
 input.addEventListener("keydown", e => {
