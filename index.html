@@ -144,6 +144,7 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
   .kb #game-board > * { order: 3; }
   .kb #plate, .kb #stats { order: 0; }
   .kb #hint-line, .kb #feedback { order: 1; min-height: 0; }
+  .kb #undo-btn { order: 1; min-height: 40px; padding: 6px 16px; }
   .kb .combo { order: 2; }
   .kb #app { padding-bottom: 76px; }
 }
@@ -177,6 +178,7 @@ button { font: inherit; font-weight: 600; letter-spacing: .06em; padding: 12px 2
     <button id="enter-btn">ENTER</button>
   </div>
   <p id="feedback" aria-live="polite"></p>
+  <button id="undo-btn" class="ghost" type="button" hidden>UNDO LAST ANSWER</button>
   <div id="kbbar" hidden></div>
   <div id="cleared" role="status" hidden><b>🛬 Out of airports!</b><span id="cleared-sub"></span></div>
   <p id="share-msg" hidden></p>
@@ -246,7 +248,7 @@ const tierEl = $("tier"), plate = $("plate"), statsEl = $("stats"), hintLine = $
   scoreNum = $("score"), bestNum = $("best"), pipsEl = $("pips");
 const codeEl = $("IATA-code"), input = $("input-field"), enter = $("enter-btn"),
   feedback = $("feedback"), shareMsg = $("share-msg"), shareEmoji = $("share-emoji"), copyBtn = $("copy-button"),
-  againBtn = $("again-button"), note = $("note");
+  againBtn = $("again-button"), note = $("note"), undoBtn = $("undo-btn");
 
 // Split-flap board: three tiles that flip through the alphabet to land on each new code.
 const FLAP_CHARS = " ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -336,6 +338,8 @@ CITIES.forEach(c => {
 });
 
 let score, strikes, round, chosen, locked, results, bags, hinted, opts = [], gone = [];
+// The game as it was before the last graded answer. UNDO restores it (one step back).
+let undoState = null;
 // Easy mode only asks the well-known airports (the two easier tiers) and offers four cities to pick from.
 const EASY_CITIES = CITIES.filter(c => c.t <= 2).map(c => c.c);
 const POOL_SIZE = () => EASY() ? ENTRIES.filter(e => e.tier <= 2).length : ENTRIES.length;
@@ -358,7 +362,7 @@ function renderChoices() {
 }
 
 function newGame() {
-  score = 0; strikes = 0; round = 0; locked = false; results = [];
+  score = 0; strikes = 0; round = 0; locked = false; results = []; undoState = null; updateUndo();
   bags = { 1: shuffle(ENTRIES.filter(e => e.tier === 1)), 2: shuffle(ENTRIES.filter(e => e.tier === 2)), 3: EASY() ? [] : shuffle(ENTRIES.filter(e => e.tier === 3)) };
   showBoard();
   feedback.textContent = ""; feedback.className = "";
@@ -376,15 +380,19 @@ function pickTier() {
 // Save the game in progress so it survives iOS closing the app in the background.
 const BY_CODE = new Map(ENTRIES.map(e => [e.code, e]));
 const SAVE_KEY = () => EASY() ? "iata-game-easy" : "iata-game";
-function save() {
-  try {
-    localStorage.setItem(SAVE_KEY(), JSON.stringify({
-      v: 1, score, strikes, round, results, hinted, chosen: chosen ? chosen.code : null, opts, gone,
-      bags: { 1: bags[1].map(e => e.code), 2: bags[2].map(e => e.code), 3: bags[3].map(e => e.code) },
-      fb: [feedback.className, feedback.textContent], input: input.value
-    }));
-  } catch (e) {}
+// Everything needed to put the board back exactly as it is now.
+function snapshot() {
+  return {
+    v: 1, score, strikes, round, results: results.slice(), hinted, chosen: chosen ? chosen.code : null,
+    opts: opts.slice(), gone: gone.slice(), best,
+    bags: { 1: bags[1].map(e => e.code), 2: bags[2].map(e => e.code), 3: bags[3].map(e => e.code) },
+    fb: [feedback.className, feedback.textContent], input: input.value
+  };
 }
+function save() {
+  try { localStorage.setItem(SAVE_KEY(), JSON.stringify({ ...snapshot(), undo: undoState })); } catch (e) {}
+}
+function updateUndo() { undoBtn.hidden = !undoState; }
 function showBoard() {
   input.hidden = EASY(); enter.hidden = EASY(); choicesEl.hidden = !EASY(); btnRow.hidden = false; note.hidden = false; plate.hidden = false; hintLine.hidden = false;
   $("cleared").hidden = true; shareMsg.hidden = true; shareEmoji.hidden = true; copyBtn.hidden = true; againBtn.hidden = true;
@@ -392,10 +400,15 @@ function showBoard() {
 function restore() {
   let d;
   try { d = JSON.parse(localStorage.getItem(SAVE_KEY())); } catch (e) { return false; }
+  return loadState(d);
+}
+// Put a saved game (or an UNDO snapshot) back on the board.
+function loadState(d) {
   if (!d || d.v !== 1 || !d.bags) return false;
   const c = BY_CODE.get(d.chosen);
   const over = d.strikes >= MAX_STRIKES || (!c && ![1, 2, 3].some(t => (d.bags[t] || []).length));
   if (!over && !c) return false;
+  undoState = d.undo && d.undo.v === 1 ? d.undo : null; updateUndo();
   score = +d.score || 0; strikes = +d.strikes || 0; round = +d.round || 0; locked = false;
   results = Array.isArray(d.results) ? d.results : []; hinted = !!d.hinted; chosen = c;
   bags = {};
@@ -450,6 +463,7 @@ function checkGuess() {
 // Easy mode: a tapped city button is the answer.
 function pick(city) { if (chosen && !gone.includes(city)) grade(city === chosen.city); }
 function grade(ok) {
+  const before = snapshot();
   if (ok) {
     score += hinted ? 0.5 : 1; results.push(hinted ? "🟨" : "🟩");
     feedback.className = "ok"; feedback.textContent = "Correct! " + chosen.code + " is " + chosen.city + ".";
@@ -459,6 +473,7 @@ function grade(ok) {
     shaker.classList.remove("shake"); void shaker.offsetWidth; shaker.classList.add("shake");
     feedback.className = "no"; feedback.textContent = "Wrong! " + chosen.code + " is the code for " + chosen.city + ", " + chosen.country + ".";
   }
+  undoState = before; updateUndo();
   turn();
 }
 
@@ -483,7 +498,7 @@ function gameOver() {
 
 enter.addEventListener("click", checkGuess);
 // Tapping ENTER or HINT must not take focus from the field, or the phone keyboard closes and reopens and the page jumps.
-[enter, hintBtn].forEach(b => b.addEventListener("mousedown", e => { if (document.activeElement === input) e.preventDefault(); }));
+[enter, hintBtn, undoBtn].forEach(b => b.addEventListener("mousedown", e => { if (document.activeElement === input) e.preventDefault(); }));
 // Pin the app to the visible viewport (the part not covered by the keyboard) and switch to the compact layout while typing on a phone.
 (() => {
   const root = document.documentElement, vv = window.visualViewport;
@@ -554,6 +569,15 @@ copyBtn.addEventListener("click", () => {
   try { navigator.clipboard.writeText(text).then(done, fallback); } catch (e) { fallback(); }
 });
 againBtn.addEventListener("click", newGame);
+// UNDO takes back the last answer, right or wrong: the same airport comes back up with the strike or point removed.
+function undo() {
+  const d = undoState;
+  if (!d) return;
+  if (typeof d.best === "number" && best > d.best) { best = d.best; try { localStorage.setItem(BEST_KEY(), String(best)); } catch (e) {} }
+  loadState(d);
+  save();
+}
+undoBtn.addEventListener("click", undo);
 
 document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
 window.addEventListener("pagehide", save);
